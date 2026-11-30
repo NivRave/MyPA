@@ -227,7 +227,7 @@ services:
 
   redis:
     logging: *default-logging
-    image: redis:7.4.11-alpine@sha256:d9436322172a5b482c187bf1f363d3c4fea086fcca6b9c8a94de8f0f39ed3193
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     ports:
       - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes
