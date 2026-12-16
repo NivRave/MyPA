@@ -89,7 +89,7 @@ flowchart LR
 
 **Local or deployed (*V4-40*).** One compose file serves a home PC and a server; settings choose, never edits. `INGRESS` names how the install is reached (§3.11); its bundled tunnel or proxy is the service, and the compose profile, of the same name, started by `COMPOSE_PROFILES` in `.env`, so `docker compose up` with no profile starts none (`TestCompose_EachIngressIsItsOwnOptInProfile`). Managed services: `EXTERNAL_DATABASE_URL`, `EXTERNAL_REDIS_URL` and `EXTERNAL_RABBITMQ_URL` replace the bundled containers' addresses in every service that loads `.env`; unset, the bundled `postgres`, `redis` and `rabbitmq` are used. The bundled containers still start when a managed service is used (*BL-36*). No ingress forwards to the dashboard, which is not exposed publicly before V4-35.
 
-Every external image (compose services and the `FROM` lines of both Dockerfiles) is pinned as `tag@sha256:digest` (*BL-7*), enforced by `TestAllExternalImagesArePinnedByDigest`; Dependabot proposes tag+digest bumps. Base images: `golang:1.26.11-alpine3.24` (build), `gcr.io/distroless/static-debian12` (audit-worker), `debian:12.15-slim` (app).
+Every external image (compose services and the `FROM` lines of both Dockerfiles) is pinned as `tag@sha256:digest` (*BL-7*), enforced by `TestAllExternalImagesArePinnedByDigest`; Dependabot proposes tag+digest bumps. Base images: `golang:1.26.12-alpine3.24` (build), `gcr.io/distroless/static-debian12` (audit-worker), `debian:12.15-slim` (app).
 
 ---
 
