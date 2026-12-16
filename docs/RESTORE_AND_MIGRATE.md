@@ -326,6 +326,33 @@ Twilio or Google, and Telegram's webhook is registered again at start. An ngrok 
 address belongs to that account and node, so with those the address moves with the tunnel; if it
 changes, update the webhook in the Twilio console and the redirect URI at Google.
 
+**Preparing a Linux server.** Done once, before the move. Checked on an OVHcloud VPS (DE-13);
+any Linux server with Docker works the same.
+
+1. Order a VPS with Ubuntu 24.04 LTS, at least 2 vCores, 4 GB of memory (the server builds the
+   images itself, and the dashboard's build uses most of it) and 40 GB of disk. Add your SSH
+   public key at order time. On OVHcloud the first user is `ubuntu`: `ssh ubuntu@<server IP>`.
+2. `sudo apt update && sudo apt upgrade -y`, then turn off password logins: put
+   `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/90-mypa.conf` and run
+   `sudo systemctl reload ssh`. Check that a new SSH session still gets in before closing this one.
+3. Firewall: `sudo ufw allow OpenSSH`, for `caddy` also `sudo ufw allow 80,443/tcp`, then
+   `sudo ufw enable`. Docker bypasses `ufw` for the ports it publishes, which is safe here
+   because compose publishes only on `127.0.0.1` (a test guards it) and Caddy uses the host's
+   network, where `ufw` applies.
+4. Install Docker Engine with the compose plugin, using the apt repository method at
+   <https://docs.docker.com/engine/install/ubuntu/>. Then `sudo usermod -aG docker ubuntu`, log
+   out and in again, and check `docker compose version`.
+5. `git clone https://github.com/NivRave/MyPA.git ~/MyPA`, `cd ~/MyPA`,
+   `git config core.hooksPath .githooks`, and `git checkout <the commit or tag the old machine runs>`.
+6. Copy `.env` from the old machine (`scp .env ubuntu@<server IP>:MyPA/.env`), then on the
+   server `chmod 600 .env` and `sed -i 's/\r$//' .env` (a file edited on Windows has Windows
+   line endings).
+
+The dashboard is not exposed on a server either. Reach it through SSH:
+`ssh -L 3030:127.0.0.1:3030 ubuntu@<server IP>`, then open `http://localhost:3030` on your own
+computer; with `DASHBOARD_URL` unset, the sign-in links from `/dashboard` open there unchanged. Backups are written to the server's `~/MyPA/backups` only, so losing the server loses
+them (OP-11); copy them home now and then with `scp`.
+
 **From home to a server, and back.** The direction does not matter:
 
 1. On the old machine, stop what lets messages in, then the app (see "Only one install is ever
