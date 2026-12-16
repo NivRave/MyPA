@@ -186,10 +186,6 @@ func hasAnyTag(eventTags, filterTags []string) bool {
 	return false
 }
 
-func parseFlexibleTime(str string) (time.Time, error) {
-	return parseFlexibleTimeIn(str, time.UTC)
-}
-
 // parseFlexibleTimeIn reads str; a time without an offset is read in loc (V4-08).
 func parseFlexibleTimeIn(str string, loc *time.Location) (time.Time, error) {
 	formats := []string{
@@ -221,11 +217,12 @@ func callerID(callCtx orchestrator.CallContext) string {
 	return callCtx.Message.Sender
 }
 
-// locationArg is the event's time zone from the "timezone" argument; UTC when it is not given.
-func locationArg(args map[string]interface{}) (*time.Location, error) {
+// locationArg is the event's time zone from the "timezone" argument; the person's zone
+// (CallContext.Loc) when it is not given (BL-75).
+func locationArg(args map[string]interface{}, personal *time.Location) (*time.Location, error) {
 	name := strings.TrimSpace(getStringArg(args, "timezone"))
 	if name == "" {
-		return time.UTC, nil
+		return personal, nil
 	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
