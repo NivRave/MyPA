@@ -326,8 +326,8 @@ Twilio or Google, and Telegram's webhook is registered again at start. An ngrok 
 address belongs to that account and node, so with those the address moves with the tunnel; if it
 changes, update the webhook in the Twilio console and the redirect URI at Google.
 
-**Preparing a Linux server.** Done once, before the move. Checked on an OVHcloud VPS (DE-13);
-any Linux server with Docker works the same.
+**Preparing a Linux server.** Done once, before the move. Written for the OVHcloud VPS the live
+install moves to (DE-14), and not yet run there; nothing in it is specific to OVHcloud.
 
 1. Order a VPS with Ubuntu 24.04 LTS, at least 2 vCores, 4 GB of memory (the server builds the
    images itself, and the dashboard's build uses most of it) and 40 GB of disk. Add your SSH
@@ -426,15 +426,16 @@ says so; `/backup` takes one.
 
 ## Checks before V4-40 is marked done (owner)
 
-- [ ] One install is moved from the home PC to a server (section D) and back, and after each
-      move every feature in use still works and nothing is lost except what "What is not carried"
-      lists.
-- [ ] On a domain you control, the move changed nothing at Twilio or Google.
+- [ ] One install is moved from the home PC to a server (section D), and after the move every
+      feature in use still works and nothing is lost except what "What is not carried" lists. The
+      move back is not a V4.0 check (DE-14).
+- [ ] The move changed nothing at Twilio or Google: the server keeps the same `PUBLIC_URL`, the
+      same ngrok address (DE-14).
 - [ ] A Telegram-only install with `INGRESS=none` and no tunnel receives and answers messages,
       and `/doctor` reports Telegram polling.
 - [ ] Each ingress you intend to use (`caddy`, `cloudflare`, `tailscale`, `ngrok`) reaches the
       app once: Telegram's `/doctor` line is healthy and a WhatsApp message is answered.
-      `ngrok` done 2026-12-15 on the live install.
+      `ngrok` done 2026-12-15 on the live install. `caddy` is not checked for V4.0 (DE-14).
 
 ## Checks before V4-43 is marked done (owner, at the V4.0 release)
 
