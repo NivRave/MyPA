@@ -101,6 +101,19 @@ func TestGuide_SenderSubmitsMissingTemplatesAndPrintsTheSettings(t *testing.T) {
 	assert.Equal(t, "received", a.Status)
 }
 
+func TestGuide_SenderSaysWhereTheIncomingWebhookGoes(t *testing.T) {
+	var out bytes.Buffer
+	cfg := senderCfg
+	cfg.PublicURL = "https://mypa.example.com"
+	require.NoError(t, Guide(context.Background(), cfg, nil, &out, false))
+	assert.Contains(t, out.String(), "https://mypa.example.com/webhook/twilio (POST)")
+	assert.Contains(t, out.String(), "Messaging Service", "a number in a service takes its webhook from the service")
+
+	out.Reset()
+	require.NoError(t, Guide(context.Background(), senderCfg, nil, &out, false))
+	assert.Contains(t, out.String(), "PUBLIC_URL/webhook/twilio (POST)", "without a public address the guide names the setting")
+}
+
 func TestGuide_SenderWithoutSubmitChangesNothing(t *testing.T) {
 	f := newFakeContentAPI(t)
 	var out bytes.Buffer
