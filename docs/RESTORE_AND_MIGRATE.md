@@ -441,7 +441,9 @@ says so; `/backup` takes one.
 
 - [x] `transfer export` on the stopped `v3.4.x` install succeeds and reports the Google sign-ins.
       Done 2026-12-14 in the live upgrade (section A): 2 sign-ins, 0 copied from the cache.
-- [ ] The baseline backup (or that export) restores into V4.0 **on a different machine**.
+- [ ] A V4 export set (`transfer export`) restores into V4.0 **on a different machine**, with
+      Google sign-ins intact and `/doctor` healthy. The migration from the `v3.4.0` baseline was
+      already run on the live install on 2026-12-14 (section A).
 - [ ] Each person's Google features work there without `/connect`.
 - [ ] Every feature in use is still available: migration `00006_packs.sql` switches on every pack that holds data for a household (V4-27), and the dashboard's **Tools & Packs** page shows them on.
 - [ ] `/doctor` reports no failures.
