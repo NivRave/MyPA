@@ -61,7 +61,7 @@ func (m *Module) executeCreateEvent(ctx context.Context, callCtx orchestrator.Ca
 		topic = generalTopic
 	}
 
-	loc, err := locationArg(args)
+	loc, err := locationArg(args, callCtx.Loc())
 	if err != nil {
 		return "", err
 	}
@@ -209,7 +209,7 @@ func (m *Module) executeCreateEvent(ctx context.Context, callCtx orchestrator.Ca
 			HouseholdID: callCtx.Scope.HouseholdID(),
 			FamilyGroup: callCtx.Scope.LegacyLabel(),
 			AfterJSON:   string(afterBytes),
-			Summary:     fmt.Sprintf("Scheduled '%s' under topic '%s' for %s", formattedTitle, ev.Topic, ev.StartTime.Format(time.RFC822)),
+			Summary:     fmt.Sprintf("Scheduled '%s' under topic '%s' for %s", formattedTitle, ev.Topic, ev.StartTime.In(loc).Format(time.RFC822)),
 			Timestamp:   time.Now(),
 		})
 	}
@@ -269,19 +269,21 @@ func (m *Module) executeListEvents(ctx context.Context, callCtx orchestrator.Cal
 	query := strings.TrimSpace(getStringArg(args, "query"))
 	includeGoogle := getBoolArg(args, "include_google", true)
 
+	loc := callCtx.Loc()
 	startTimeStr := strings.TrimSpace(getStringArg(args, "start_time"))
 	var startTime time.Time
 	if startTimeStr != "" {
-		startTime, _ = parseFlexibleTime(startTimeStr)
+		startTime, _ = parseFlexibleTimeIn(startTimeStr, loc)
 	}
 	if startTime.IsZero() {
-		startTime = time.Now().Truncate(24 * time.Hour)
+		y, mo, d := time.Now().In(loc).Date()
+		startTime = time.Date(y, mo, d, 0, 0, 0, 0, loc)
 	}
 
 	endTimeStr := strings.TrimSpace(getStringArg(args, "end_time"))
 	var endTime time.Time
 	if endTimeStr != "" {
-		endTime, _ = parseFlexibleTime(endTimeStr)
+		endTime, _ = parseFlexibleTimeIn(endTimeStr, loc)
 	}
 	if endTime.IsZero() {
 		endTime = startTime.Add(30 * 24 * time.Hour)
@@ -391,7 +393,7 @@ func (m *Module) executeListEvents(ctx context.Context, callCtx orchestrator.Cal
 		if topicLabel == "" {
 			topicLabel = "all"
 		}
-		return withGoogleNote(fmt.Sprintf("No scheduled events found for topic '%s' between %s and %s.", topicLabel, startTime.Format("Jan 02"), endTime.Format("Jan 02")), gState), nil
+		return withGoogleNote(fmt.Sprintf("No scheduled events found for topic '%s' between %s and %s.", topicLabel, startTime.In(loc).Format("Jan 02"), endTime.In(loc).Format("Jan 02")), gState), nil
 	}
 
 	var sb strings.Builder
@@ -410,7 +412,7 @@ func (m *Module) executeListEvents(ctx context.Context, callCtx orchestrator.Cal
 
 		sb.WriteString(fmt.Sprintf("%d. **%s**\n", i+1, e.Title))
 		sb.WriteString(fmt.Sprintf("   • **Topic**: `%s` | **Status**: %s\n", e.Topic, status))
-		sb.WriteString(fmt.Sprintf("   • **When**: %s – %s\n", e.StartTime.Format("Mon, Jan 02 15:04"), e.EndTime.Format("15:04 MST")))
+		sb.WriteString(fmt.Sprintf("   • **When**: %s – %s\n", e.StartTime.In(loc).Format("Mon, Jan 02 15:04"), e.EndTime.In(loc).Format("15:04 MST")))
 		if tags := e.Tags(); len(tags) > 0 {
 			sb.WriteString(fmt.Sprintf("   • **Tags**: %s\n", strings.Join(tags, ", ")))
 		}
@@ -551,7 +553,7 @@ func (m *Module) deleteGoogleOnlyEvent(ctx context.Context, callCtx orchestrator
 }
 
 func (m *Module) updateGoogleOnlyEvent(ctx context.Context, callCtx orchestrator.CallContext, googleID string, args map[string]interface{}) (string, error) {
-	loc, err := locationArg(args)
+	loc, err := locationArg(args, callCtx.Loc())
 	if err != nil {
 		return "", err
 	}
@@ -684,7 +686,7 @@ func (m *Module) executeUpdateEvent(ctx context.Context, callCtx orchestrator.Ca
 	if googleID != "" {
 		return m.updateGoogleOnlyEvent(ctx, callCtx, googleID, args)
 	}
-	loc, err := locationArg(args)
+	loc, err := locationArg(args, callCtx.Loc())
 	if err != nil {
 		return "", err
 	}

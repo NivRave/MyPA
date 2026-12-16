@@ -63,7 +63,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | BL-50 | Medium | The reminder tools read a due time without an offset as UTC and confirm it in the server's zone | done 2026-11-24 (`fix/time-automation-batch`) |
 | BL-51 | Low | Topic calendar colours never reach Google: no real client implements `CreateEventWithColor` | open |
 | BL-52 | Low | `internal/llm/tools.go` keeps a static copy of 27 module tools whose schemas have drifted from the modules | open |
-| BL-53 | Low | `update_calendar_event` and `list_calendar_events` read a time without an offset as UTC when no zone is given | open: same cause as BL-75, fix both together |
+| BL-53 | Low | `update_calendar_event` and `list_calendar_events` read a time without an offset as UTC when no zone is given | **done 2026-12-16** with BL-75 (`fix/bl-75`) |
 | BL-54 | Low | WhatsApp templates exist in English only | open |
 | BL-55 | Medium | A legacy workflow run counts as the person writing, and its answer bypasses the delivery policy | done 2026-11-24 (`fix/time-automation-batch`) |
 | BL-56 | Low | Telegram's "bot was blocked by the user" is an error, not a "not reachable" refusal | open |
@@ -85,7 +85,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | BL-72 | Low | Making a private transaction shared (`log_financial_transaction` `update`) is not gated in an untrusted turn, so injected text could reveal it | done 2026-11-25 (`fix/pre-test-batch`): every widening call is gated |
 | BL-73 | Low | The dashboard's rollback of another member's change that is already undone answers with that change's summary | open |
 | BL-74 | Medium | A dashboard sign-in link sometimes reaches the person broken: the channel's markdown conversion reads `_abc_` or `__abc__` in the random token as emphasis | done 2026-11-25 (`fix/ci-flake-93`): a bare URL is read as one piece |
-| BL-75 | High | The calendar tools and the schedule prompt section write event times in UTC, so the morning briefing showed upcoming events in UTC; the household's zone is never applied | open |
+| BL-75 | High | The calendar tools and the schedule prompt section write event times in UTC, so the morning briefing showed upcoming events in UTC; the household's zone is never applied | **done 2026-12-16** (`fix/bl-75`) |
 
 ### BL-1 — Schedule module silently drops Google Calendar errors (High)
 - **Found:** 2026-11-16, first deploy smoke test. "What's on my calendar today?" was answered via
@@ -771,6 +771,11 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
   `.In(loc)` at `handlers.go:412`, `module.go:137` and the RFC822 summary at `handlers.go:212`. This also fixes BL-53.
   Tests: an event stored at `2026-12-17T05:00:00Z`, listed with the zone `Asia/Jerusalem`, shows `07:00` and no `UTC`;
   the same with no zone on the call but one on the household; a list `end_time` without an offset is read in that zone.
+- **Done 2026-12-16** (`fix/bl-75`), as above. A list without `start_time` now starts at the person's midnight instead
+  of UTC midnight, and the unused UTC parser `parseFlexibleTime` is gone. Tests in `calendar_tools_test.go`
+  (`TestCalendarTools_ListShowsTimesOnThePersonsClock`, `..._CreateWithoutAZoneUsesThePersonsClock`,
+  `..._PromptShowsUpcomingTimesOnThePersonsClock`) set the zone through `CallContext.Location`; the household fallback
+  inside `Loc()` is BL-50's and tested there. The tool declarations are unchanged: `timezone` stays required on create.
 
 ### BL-30 — Other tests change the process environment and do not restore it exactly (Low)
 - **Found:** 2026-11-19, in the search of every `_test.go` file done for BL-27.
@@ -1077,6 +1082,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
   `list_calendar_events` take it optionally (list not at all) and read a time without an offset as UTC.
   The model usually sends an offset or the zone. Same cause as BL-50: `CallContext` carries no zone.
 - **Fix:** with BL-50, give `CallContext` the person's zone and use it as the default.
+- **Done 2026-12-16** with BL-75: `locationArg` falls back to `CallContext.Loc()`, and the list parses its range in it.
 
 ### BL-54 — WhatsApp templates exist in English only (Low)
 - **Found:** 2026-11-20, while building V4-41.

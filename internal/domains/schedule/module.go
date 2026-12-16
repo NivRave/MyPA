@@ -134,7 +134,7 @@ func (m *Module) SystemPromptSection(ctx context.Context, callCtx orchestrator.C
 				if u.PartnerGoogleEventID != "" {
 					mode += "+Partner"
 				}
-				sb.WriteString(fmt.Sprintf("  - [%s] %s (%s) [%s]\n", strings.ToUpper(u.Topic), u.Title, u.StartTime.Format("Mon 15:04"), mode))
+				sb.WriteString(fmt.Sprintf("  - [%s] %s (%s) [%s]\n", strings.ToUpper(u.Topic), u.Title, u.StartTime.In(callCtx.Loc()).Format("Mon 15:04"), mode))
 			}
 		}
 	}

@@ -104,6 +104,56 @@ func TestCalendarTools_CreateKeepsAnExplicitOffset(t *testing.T) {
 	assert.True(t, repo.events[1].StartTime.Equal(time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)))
 }
 
+// BL-75: times are shown, and read without a zone, on the person's clock (CallContext.Loc),
+// never in UTC.
+func inJerusalem(t *testing.T) (orchestrator.CallContext, *time.Location) {
+	t.Helper()
+	loc, err := time.LoadLocation("Asia/Jerusalem")
+	require.NoError(t, err)
+	c := aliceCtx
+	c.Location = loc
+	return c, loc
+}
+
+func TestCalendarTools_ListShowsTimesOnThePersonsClock(t *testing.T) {
+	callCtx, _ := inJerusalem(t)
+	repo := newFakeScheduleRepo()
+	require.NoError(t, repo.CreateScheduleEvent(aliceCtx.Scope, &models.ScheduleEvent{
+		UserID: "usr_1", Topic: "health", Title: "Dentist",
+		StartTime: time.Date(2026, 12, 17, 5, 0, 0, 0, time.UTC), EndTime: time.Date(2026, 12, 17, 6, 0, 0, 0, time.UTC),
+	}))
+	res, err := NewModule(repo).Execute(context.Background(), callCtx, "list_calendar_events", map[string]interface{}{
+		"start_time": "2026-12-16T00:00:00Z", "end_time": "2026-12-18T00:00:00Z",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, res, "Thu, Dec 17 07:00 – 08:00")
+	assert.NotContains(t, res, "UTC")
+}
+
+func TestCalendarTools_CreateWithoutAZoneUsesThePersonsClock(t *testing.T) {
+	callCtx, _ := inJerusalem(t)
+	repo := newFakeScheduleRepo()
+	bus, got := mutationRecorder(t)
+	callCtx.EventBus = bus
+	_, err := NewModule(repo, WithEventBus(bus)).Execute(context.Background(), callCtx, "create_calendar_event", map[string]interface{}{
+		"title": "Call", "start_time": "2026-11-06T10:00:00",
+	})
+	require.NoError(t, err)
+	assert.True(t, repo.events[1].StartTime.Equal(time.Date(2026, 11, 6, 8, 0, 0, 0, time.UTC)), "10:00 in Jerusalem, got %s", repo.events[1].StartTime)
+	assert.Contains(t, lastMutation(t, got).Summary, "10:00", "the undo list names the time as the person gave it")
+}
+
+func TestCalendarTools_PromptShowsUpcomingTimesOnThePersonsClock(t *testing.T) {
+	callCtx, loc := inJerusalem(t)
+	repo := newFakeScheduleRepo()
+	start := time.Now().UTC().Truncate(time.Hour).Add(2 * time.Hour)
+	require.NoError(t, repo.CreateScheduleEvent(aliceCtx.Scope, &models.ScheduleEvent{
+		UserID: "usr_1", Topic: "health", Title: "Dentist", StartTime: start, EndTime: start.Add(time.Hour),
+	}))
+	out := NewModule(repo).SystemPromptSection(context.Background(), callCtx)
+	assert.Contains(t, out, "Dentist ("+start.In(loc).Format("Mon 15:04")+")")
+}
+
 func TestCalendarTools_CreateRefusesAnUnknownZone(t *testing.T) {
 	_, err := NewModule(newFakeScheduleRepo()).Execute(context.Background(), aliceCtx, "create_calendar_event", map[string]interface{}{
 		"title": "Call", "start_time": "2026-11-06T10:00:00", "timezone": "Mars/Olympus",
