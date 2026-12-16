@@ -14,7 +14,9 @@ database, its own Telegram bot and its own ports:
 | WhatsApp | on | off |
 
 This is also the copy that closes OP-12 (dry run of the V4 migrations on real data) and V4-03 (the
-re-embed on a copy of real data), in steps 6 to 10.
+re-embed on a copy of real data), in steps 6 to 10. Both were closed this way on 2026-12-14, before
+the live install was upgraded to V4 the same day; the "Live" column above describes it as it was
+before that upgrade.
 
 Files used:
 
@@ -29,6 +31,11 @@ Files used:
 
 > **Run every command in the test folder.** Each section starts with `Set-Location $Test`. A
 > `docker compose` command typed in `D:\MyPA` acts on the live system.
+
+> **The commands are for PowerShell.** In Git Bash, a path meant for inside a container is
+> rewritten as a Windows path: `-e BACKUP_AGE_IDENTITY_FILE=/backups/backup-key.txt` reaches the
+> container as `C:/Program Files/Git/backups/backup-key.txt`, and the import fails to open the key.
+> Put `MSYS_NO_PATHCONV=1` in front of such a command there (found in the OP-12 run, 2026-12-14).
 
 ## 0. In every new PowerShell window
 
@@ -122,8 +129,12 @@ Start from a copy of the live `.env` and edit it:
 ```powershell
 Set-Location $Test
 Copy-Item "$Live\.env" "$Test\.env"
+Set-ItemProperty "$Test\.env" -Name IsReadOnly -Value $false
 notepad "$Test\.env"
 ```
+
+The second line matters when the live `.env` is read-only: the copy keeps that attribute
+(`Copy-Item`, and `cp -p` in Git Bash, where `chmod u+w` clears it), and saving the edit then fails.
 
 The lists below come from `internal/config` (`RetiredEnvKeys`, `replacedEnvKeys`, `Validate`),
 `internal/deploy`, the Telegram and Twilio adapters' settings, and `.env.example`.
@@ -180,7 +191,9 @@ the same quota as live), `POSTGRES_*`, `RABBITMQ_DEFAULT_*`, `RABBITMQ_URL`, `RE
 encrypted with the same public key). `ALLOWED_USERS` may stay: it is read only on an install with no
 household, and the restored data has one. `HTTP_PORT` may be left out: the override sets `8001`.
 
-Save the file. The check in step 13 confirms these changes; it can be run now too.
+Save the file. The check in step 13 confirms these changes; it can be run now too. Until the test
+bot's token is set, it stops with `TELEGRAM_BOT_TOKEN is empty`. That stop is expected for a copy
+used only for steps 6 to 10 (OP-12), where the app is never started.
 
 ## 6. Restore with `transfer import`
 
@@ -204,8 +217,10 @@ $LASTEXITCODE
 - It opens the dump with the backup key and reads it to the end. A bare dump has no manifest, so
   this is its integrity check, and there are no archive files to restore.
 - It restores into the empty test database and runs the migrations up to this release, logging
-  what migrations 4, 11 and 13 changed (people created from users, person keys that found no
-  person, memories and workflows moved, memory scopes corrected). Note those counts.
+  what migrations 4 and 13 changed (`migration B: every person key maps to a person`, or the
+  person keys that found none; `memory scopes normalised` with `to_family` and `to_personal`).
+  Note those counts. Migration 11 (`00011_retire_legacy_tables.sql`) is plain SQL and logs
+  nothing but `applied migration`; step 8 checks its result.
 - It checks that `ENCRYPTION_KEY` opens the restored secrets and counts the Google sign-ins.
 - It takes a first backup of the restored test install, into `$Test\backups`.
 - It prints what is not carried (the last 24 hours of chat context, pending `CONFIRM`s, and so on).

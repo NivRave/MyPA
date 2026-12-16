@@ -10,8 +10,13 @@ In every case a backup is restored into a V4 install and the versioned migration
 date. The backup that was restored is never modified, so it is also the way back.
 
 > **Status.** The mechanism was built in stage 1 of V4.0 and is tested end to end against throwaway
-> databases (real `pg_dump`, `pg_restore` and migrations). It has not yet been run on the live
-> system. V4-43 is marked done at the V4.0 release, after the checks at the end of this file.
+> databases (real `pg_dump`, `pg_restore` and migrations). Section A was run on the live system on
+> 2026-12-14 (`v3.4.0` to `dev` at `5526339`, same machine). V4-43 is marked done at the V4.0
+> release, after the checks at the end of this file.
+>
+> **Git Bash:** put `MSYS_NO_PATHCONV=1` in front of a command that passes a path meant for inside
+> a container (`-e BACKUP_AGE_IDENTITY_FILE=/backups/backup-key.txt`); otherwise Git Bash rewrites
+> it as a Windows path and the key is not found.
 
 The tool is `mypa transfer`, run through the `transfer` compose service. It is never
 started by `docker compose up`.
@@ -36,7 +41,8 @@ A backup is a **set** of files in `backups/` that share one timestamp:
   baseline backup of `v3.4.0` is one. It restores the same way, without archive files.
 - Without `BACKUP_AGE_RECIPIENTS` the files are not encrypted and have no `.age` suffix.
   `transfer export` refuses that unless you pass `--allow-unencrypted`.
-- Retention removes a whole set at a time.
+- Retention removes a whole set at a time. `transfer export` applies it too, so writing a set can
+  remove the oldest backup in `backups/`. Copy any backup you want to keep elsewhere first.
 
 ## The two keys
 
@@ -163,8 +169,10 @@ the family first.
 3. Take the final backup of the baseline. This is the rollback point:
    ```
    docker compose --profile tools build transfer
-   docker compose --profile tools run --rm transfer export
+   docker compose --profile tools run --rm --no-deps transfer export
    ```
+   `--no-deps` uses the baseline's `postgres`, `rabbitmq` and `redis` as they run. Without it,
+   compose may recreate them to match V4's compose file before step 4.
 4. Start V4. The `migrate` service brings the schema up to date in place. `--remove-orphans`
    removes the stopped `proxy`, `gateway` and `orchestrator` containers, which V4 replaces with
    the one `app` container (V4-01):
@@ -192,7 +200,16 @@ the family first.
    this key" is not affected by V4-45: it was written with another `ENCRYPTION_KEY` or is damaged
    (that Google sign-in needs `/connect` again), or it is a sign-in an old release cached
    unencrypted, which the app encrypts the next time it reads it.
-7. Review the yes/no settings stored before the upgrade (the upgrade notes below).
+7. Embed the memories saved without an embedding (BL-24, V4-03). At start the app logs a warning
+   with their number; `embeddings status` shows it too. The re-embed refuses while the app is
+   running, so stop it for the minute it takes (WhatsApp messages sent meanwhile are lost):
+   ```
+   docker compose run --rm --no-deps app embeddings status
+   docker compose stop app
+   docker compose run --rm --no-deps app embeddings reembed --missing
+   docker compose start app
+   ```
+8. Review the yes/no settings stored before the upgrade (the upgrade notes below).
 
 **To roll back:** stop the app, restore the set from step 3 without migrating, check out `v3.4.x`
 and start it.
@@ -230,6 +247,7 @@ docker compose exec postgres psql -U mypa -d mypa -c "SELECT id, topic, owner_us
 docker compose exec postgres psql -U mypa -d mypa -c "SELECT id, name, trigger_type, is_active FROM automation_rules WHERE is_active"
 docker compose exec postgres psql -U mypa -d mypa -c "SELECT id, name, auto_renew FROM recurring_bills WHERE auto_renew"
 docker compose exec postgres psql -U mypa -d mypa -c "SELECT user_id, topic, include_in_morning_briefing FROM topic_calendar_configs WHERE include_in_morning_briefing"
+docker compose exec postgres psql -U mypa -d mypa -c "SELECT count(*) AS labelled_synced FROM schedule_events WHERE sync_to_google"
 ```
 
 ## B. Move to another machine (or restore the baseline backup into V4 elsewhere)
@@ -389,10 +407,12 @@ says so; `/backup` takes one.
       and `/doctor` reports Telegram polling.
 - [ ] Each ingress you intend to use (`caddy`, `cloudflare`, `tailscale`, `ngrok`) reaches the
       app once: Telegram's `/doctor` line is healthy and a WhatsApp message is answered.
+      `ngrok` done 2026-12-15 on the live install.
 
 ## Checks before V4-43 is marked done (owner, at the V4.0 release)
 
-- [ ] `transfer export` on the stopped `v3.4.x` install succeeds and reports the Google sign-ins.
+- [x] `transfer export` on the stopped `v3.4.x` install succeeds and reports the Google sign-ins.
+      Done 2026-12-14 in the live upgrade (section A): 2 sign-ins, 0 copied from the cache.
 - [ ] The baseline backup (or that export) restores into V4.0 **on a different machine**.
 - [ ] Each person's Google features work there without `/connect`.
 - [ ] Every feature in use is still available: migration `00006_packs.sql` switches on every pack that holds data for a household (V4-27), and the dashboard's **Tools & Packs** page shows them on.
