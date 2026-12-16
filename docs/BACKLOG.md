@@ -34,7 +34,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | BL-21 | Medium | `/restore` in chat restores over the live schema and does not migrate, which breaks once V4 adds a migration | done 2026-11-19 (`chore/bl-21-retire-chat-restore`): option A, the chat restore is retired |
 | BL-22 | Low | Restore tool: the rollback test cannot fail yet, and the piped dump check runs only against a fake | open |
 | BL-23 | Low | A failing archive step makes the nightly backup discard its database dump | open |
-| BL-24 | Medium | Memories saved with `save_topic_memory` before V4-06 have no embedding, so they are not recalled by meaning | open: the backfill exists since V4-03 (`mypa embeddings reembed --missing`); running it on the live install is the owner's |
+| BL-24 | Medium | Memories saved with `save_topic_memory` before V4-06 have no embedding, so they are not recalled by meaning | done 2026-12-14: `embeddings reembed --missing` ran on the live install after the V4 upgrade, 15 of 23 memories embedded |
 | BL-25 | Low | Undo snapshots of saved memories carry the full 3,072-number embedding | done 2026-11-24 (`fix/undo-batch`, with BL-57) |
 | BL-26 | Medium | `save_topic_memory` stores `scope` as given, so a value such as `Family` is saved but never found | done 2026-11-24 (`fix/access-memory-batch`, migration 13) |
 | BL-27 | High | The real-phone-number guard and the `.gitignore` guard are skipped in every full test run, including CI | done 2026-11-19 (`chore/bl-27-guards`) |
@@ -63,7 +63,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | BL-50 | Medium | The reminder tools read a due time without an offset as UTC and confirm it in the server's zone | done 2026-11-24 (`fix/time-automation-batch`) |
 | BL-51 | Low | Topic calendar colours never reach Google: no real client implements `CreateEventWithColor` | open |
 | BL-52 | Low | `internal/llm/tools.go` keeps a static copy of 27 module tools whose schemas have drifted from the modules | open |
-| BL-53 | Low | `update_calendar_event` and `list_calendar_events` read a time without an offset as UTC when no zone is given | open |
+| BL-53 | Low | `update_calendar_event` and `list_calendar_events` read a time without an offset as UTC when no zone is given | open: same cause as BL-75, fix both together |
 | BL-54 | Low | WhatsApp templates exist in English only | open |
 | BL-55 | Medium | A legacy workflow run counts as the person writing, and its answer bypasses the delivery policy | done 2026-11-24 (`fix/time-automation-batch`) |
 | BL-56 | Low | Telegram's "bot was blocked by the user" is an error, not a "not reachable" refusal | open |
@@ -85,6 +85,7 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | BL-72 | Low | Making a private transaction shared (`log_financial_transaction` `update`) is not gated in an untrusted turn, so injected text could reveal it | done 2026-11-25 (`fix/pre-test-batch`): every widening call is gated |
 | BL-73 | Low | The dashboard's rollback of another member's change that is already undone answers with that change's summary | open |
 | BL-74 | Medium | A dashboard sign-in link sometimes reaches the person broken: the channel's markdown conversion reads `_abc_` or `__abc__` in the random token as emphasis | done 2026-11-25 (`fix/ci-flake-93`): a bare URL is read as one piece |
+| BL-75 | High | The calendar tools and the schedule prompt section write event times in UTC, so the morning briefing showed upcoming events in UTC; the household's zone is never applied | open |
 
 ### BL-1 — Schedule module silently drops Google Calendar errors (High)
 - **Found:** 2026-11-16, first deploy smoke test. "What's on my calendar today?" was answered via
@@ -753,6 +754,24 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
   `TestToTelegramHTML_BareURLIsLiteral`, `TestToWhatsApp_BareURLIsLiteral` (the CI token and its `__` form), the
   `..._SignInTokensSurvive` runs over 20,000 seeded tokens, and `..._URLsLeaveTheRestAlone`.
 
+### BL-75 — Calendar times are written in UTC, not the household's time zone (High)
+- **Found:** 2026-12-15, the first morning briefing on the live install after the V4 upgrade. Its "Important upcoming
+  events" said "Thursday, Dec 17: … (07:00 – 08:00 UTC)" for an event at 09:00 Israel time.
+- **Evidence:** `list_calendar_events` formats each event with `e.StartTime.Format("Mon, Jan 02 15:04")` and
+  `e.EndTime.Format("15:04 MST")` and no `.In(loc)` (`internal/domains/schedule/handlers.go:412`); times read from the
+  database are UTC, so `MST` prints `UTC`. The prompt section "Upcoming Topic Schedule (Next 48h)" does the same without
+  a suffix (`internal/domains/schedule/module.go:137`), so the model may present a UTC time as local. Nothing in
+  `internal/domains/schedule` calls `CallContext.Loc()` (`internal/orchestrator/registry.go:64`), which BL-50 added and
+  which resolves the household zone, then `DEFAULT_TIMEZONE`, then UTC. Events read from Google keep their own offset,
+  so one list can mix local and UTC times.
+- **Impact:** every person outside UTC sees calendar times shifted (2 hours in Israel in winter), in chat and in the
+  briefing. Setting the household's time zone on the dashboard does not help: the schedule code reads no zone.
+- **Fix:** in the schedule domain use `callCtx.Loc()` as the default zone: `locationArg` falls back to it instead of
+  `time.UTC` (callers at `handlers.go:64`, `:554`, `:687`), list ranges parse with it, and output is formatted with
+  `.In(loc)` at `handlers.go:412`, `module.go:137` and the RFC822 summary at `handlers.go:212`. This also fixes BL-53.
+  Tests: an event stored at `2026-12-17T05:00:00Z`, listed with the zone `Asia/Jerusalem`, shows `07:00` and no `UTC`;
+  the same with no zone on the call but one on the household; a list `end_time` without an offset is read in that zone.
+
 ### BL-30 — Other tests change the process environment and do not restore it exactly (Low)
 - **Found:** 2026-11-19, in the search of every `_test.go` file done for BL-27.
 - **Evidence:** `cmd/mypa/playground_security_test.go:18-19` and `:44-45` (formerly `cmd/orchestrator`) set `ENV` and
@@ -1124,14 +1143,15 @@ Severity: **High** = wrong behaviour users can hit · **Medium** = security/priv
 | OP-2 | Second Google user (platform id ending `0357`) runs `/connect`; then delete both `legacy-token:*` Redis keys (tokens encrypted under the old public fallback key). The owner's own key can already go. Separate from the re-encryption pass in BL-16 and V4-07. | partly done — owner reconnected, owner's legacy key deleted 2026-11-16; second user pending |
 | OP-3 | Old `pgadmin` container (pre-P3-5 image, unpinned, old credentials) is still running; stop/remove it. Start the new one with `docker compose --profile tools up -d pgadmin` when needed. | done 2026-11-16 (stopped and removed) |
 | OP-4 | Push `dev`; watch the first CI run. A `-race` timing flake on runners → apply the `timingSlack` pattern (D5-3). | pushed 2026-11-16; first run: race tests, lint, dashboard, compose build green (no `-race` flakes); govulncheck red (go1.26.4 stdlib advisories) → fixed by DP-3; **done** — run 43824019172 on `9284c49` all 5 jobs green |
-| OP-5 | Log in to the dashboard once (`JWT_SECRET` was rotated, old sessions are invalid). Replaced by per-person sign-in when V4-35 ships. | open |
+| OP-5 | Log in to the dashboard once (`JWT_SECRET` was rotated, old sessions are invalid). Replaced by per-person sign-in when V4-35 ships. | done 2026-12-14: the live install runs V4 (`JWT_SECRET` retired); the owner signed in with `/dashboard` |
 | OP-6 | Choose an off-machine backup target (backups are encrypted but stay on this disk). | **decided 2026-11-18**: backups stay local for now; nothing in V4.0 needs an off-machine copy. Accepted risk: losing this machine's disk loses the data and its backups together. Follow-up in OP-11 |
 | OP-7 | After a few stable weeks: migration to drop the legacy `memories` table. Carried out as part of V4-07. | **done 2026-11-24** — checked read-only on the live database: `memories` holds 1 row, created 2026-11-05 (before P2-4), so nothing has written to it since; every row has its copy in `topic_memories` (0 missing); the 2026-11-18 backup includes it. The drop itself is part (1) of V4-07 |
 | OP-9 | Purge the test fixtures BL-11 left in the live DB: 154 fixture users plus 722 audit sessions, 167 automation rules, 268 mutation logs, 243 reminders, 176 topic memories, 89 maintenance items, 2 preferences, 1 baby log — each predicate names a fixture identity (`AttackerFamily`/`VictimFamily` users, `*_IDOR`, `DurabilityTestFamily`, `durability_test_*`, `FamilyAlphaSnapshots`, `victim-usr`/`attacker-usr`). Dry run (rolled back) left exactly the MyFamily data. Take a backup first. | **done 2026-11-17** — owner approved; `pg_dump -Fc` backup first (see OP-1), purge in one transaction with the same counts as the dry run; afterwards every tenant table holds only `MyFamily` rows and every audit session belongs to a real user; dashboard GraphQL view unchanged |
-| OP-8 | WhatsApp runs on the Twilio **sandbox**: membership expires and replies then fail with 63015 (hit 2026-11-16). Short term: re-send `join <word>` to the sandbox number. Long term: register a WhatsApp sender in Twilio. Both modes stay supported (DE-8, V4-41). | open |
+| OP-8 | WhatsApp runs on the Twilio **sandbox**: membership expires and replies then fail with 63015 (hit 2026-11-16). Short term: re-send `join <word>` to the sandbox number. Long term: register a WhatsApp sender in Twilio. Both modes stay supported (DE-8, V4-41). | sender live 2026-12-14 (`TWILIO_WHATSAPP_MODE=sender`); `mypa_reminder` and `mypa_briefing` submitted the same day, still pending on 2026-12-15. Closes when `/doctor` shows both approved. The incoming-message webhook had to be set on the Messaging Service (Integration), because the sender page refused it ("Failed to update sender") |
 | OP-10 | Cut a baseline release from `dev` before any V4 work starts. `dev` is 57 commits ahead of `master` and of `v3.3.2` (remediation, backlog fixes, docs). Merge, tag it by the rule in `AGENTS.md` §5, and take a backup of the running system on that release. This is the rollback point and the baseline that V4-43 restores from. | **done 2026-11-18**: tag `v3.4.0` (merge `178abbf` on `master`); backup `backup_2026-11-18_21-52-46.dump.age` taken on that release |
 | OP-11 | Off-machine copy of backups (deferred from OP-6). Revisit when the first of these happens: MyPA is deployed to a server (V4-40), the conversation cold tier is built (V4-12), or a household other than the owner's relies on the install. Before anything leaves the machine: delete the three unencrypted dumps from before 2026-11-17 in `backups/`, and encrypt the conversation archives (the `audit_archives` volume), which are stored unencrypted today. Cheap step in the meantime: keep a copy of `backups/` on a second physical disk. | open (deferred) |
-| OP-12 | Dry run of the V4 migrations on real data. **Steps: [`TEST_INSTALL.md`](./TEST_INSTALL.md), steps 1 to 10**: the newest nightly backup of the live install is restored into a test install beside it (a separate clone, compose project `mypa-test`, its own Telegram bot and ports, no WhatsApp; the app is not started before step 14, and never with the live bot's token, which would take the live bot away from the family). Check that the import ends with no line starting with `!`, and review the households, people, memberships and the count of rows without a person. Needs the private backup key and a copy of `.env`, so only the owner can do it. When: after stage 3 of V4.0 and before stage 4; at the latest before the V4.0 release. It does not replace the V4-43 release checks. On the same copy, run the three `embeddings` commands in [`EMBEDDINGS.md`](./EMBEDDINGS.md) ("Checking the path on a copy of real data"), then mark V4-03 Done (DE-11). | open (deferred by the owner on 2026-11-20) |
+| OP-12 | Dry run of the V4 migrations on real data. **Steps: [`TEST_INSTALL.md`](./TEST_INSTALL.md), steps 1 to 10**: the newest nightly backup of the live install is restored into a test install beside it (a separate clone, compose project `mypa-test`, its own Telegram bot and ports, no WhatsApp; the app is not started before step 14, and never with the live bot's token, which would take the live bot away from the family). Check that the import ends with no line starting with `!`, and review the households, people, memberships and the count of rows without a person. Needs the private backup key and a copy of `.env`, so only the owner can do it. When: after stage 3 of V4.0 and before stage 4; at the latest before the V4.0 release. It does not replace the V4-43 release checks. On the same copy, run the three `embeddings` commands in [`EMBEDDINGS.md`](./EMBEDDINGS.md) ("Checking the path on a copy of real data"), then mark V4-03 Done (DE-11). | **done 2026-12-14**: backup `backup_2026-12-14_14-26-06` restored into a test install; schema 2 → 14 with no `!` line; every person key mapped to a person; memory scopes 0 to family, 0 to personal; 2 Google sign-ins open with the key; 0 rows without a person; packs `automations`, `gmail` on. `embeddings reembed --missing` embedded 15 of 23 memories, so V4-03 is Done. The live install was upgraded the same day (RESTORE_AND_MIGRATE.md section A) |
+| OP-13 | Rotate the backup key: the private key was pasted into an assistant chat on 2026-12-14, so it is in that transcript. Make a new pair (`age-keygen`), set the new public key in `BACKUP_AGE_RECIPIENTS`, keep the old private key offline only while backups or the upgrade snapshot (`D:\MyPA-snapshot-2026-12-14_1752`) encrypted with it are kept. | open |
 
 ## Decisions
 

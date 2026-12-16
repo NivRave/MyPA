@@ -47,6 +47,14 @@ func guideSandbox(cfg Config, w io.Writer) {
 
 func guideSender(ctx context.Context, cfg Config, api ContentAPI, w io.Writer, submit bool) error {
 	fmt.Fprintf(w, "WhatsApp runs with your registered sender %s.\n\n", strings.TrimPrefix(cfg.FromNumber, "whatsapp:"))
+	incoming := "PUBLIC_URL" + WebhookPath
+	if cfg.PublicURL != "" {
+		incoming = strings.TrimSuffix(cfg.PublicURL, "/") + WebhookPath
+	}
+	fmt.Fprintf(w, "Incoming messages: set %s (POST) as the sender's webhook in the Twilio Console (Messaging → Senders →\n", incoming)
+	fmt.Fprintln(w, "WhatsApp senders). If the number is in a Messaging Service, set it on the service instead (Integration →")
+	fmt.Fprintln(w, "Incoming messages → Send a webhook): the sender page then refuses the change.")
+	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Outside the 24-hour window after a person last wrote, WhatsApp accepts only templates it approved. MyPA uses two,")
 	fmt.Fprintln(w, "approved in your own Twilio account. Their wording:")
 	for _, tp := range Templates() {
