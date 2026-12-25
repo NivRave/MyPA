@@ -148,7 +148,7 @@ None at present. New ones are added here with an ID and what they block.
 | DE-10 | One upgrade and move path: restore a backup into any V4 install and let the migrations bring it up to date. | 2026-11-18 |
 | DE-11 | "Prerequisite for V4-02" in the V4-03 row means V4-03's merged code (the embedding model is pinned apart from the chat model, proven by its tests), not its check on real data. V4-02 may be built while V4-03 is still "In progress". V4-03 stays "In progress" until the re-embed has been run once on a copy of real data, which is done together with the dry run in OP-12. The V4.0 release still requires V4-03 to be Done. | 2026-11-20 |
 | DE-12 | V4-07 is split. V4-07 builds the re-encryption pass and ships it in V4.0, and the unsalted fallback stays. V4-45, the first item of V4.1, deletes the fallback once the pass, run on the live V4.0 install, reports zero old-format values. Why: `dev` is not deployed before `v4.0.0`, so a pass built in V4.0 cannot clear the live values before a V4.0 item deletes the fallback. Replaces part (3) of the V4-07 row as first written. | 2026-11-24 |
-| DE-14 | MyPA moves from the home PC to an OVHcloud VPS in one direction. The server is reached through the same ngrok address (`INGRESS=ngrok`), so nothing changes at Twilio or Google. The move back is not a V4.0 release check, and Caddy is not checked for V4.0. | 2026-12-16 |
+| DE-14 | MyPA moves from the home PC to a VPS in one direction (planned on OVHcloud; moved on 2026-12-25 to Contabo). The server is reached through the same ngrok address (`INGRESS=ngrok`), so nothing changes at Twilio or Google. The move back is not a V4.0 release check, and Caddy is not checked for V4.0. | 2026-12-16 |
 
 ### ADRs required before build
 

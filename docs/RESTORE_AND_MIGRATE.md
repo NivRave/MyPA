@@ -11,7 +11,8 @@ date. The backup that was restored is never modified, so it is also the way back
 
 > **Status.** The mechanism was built in stage 1 of V4.0 and is tested end to end against throwaway
 > databases (real `pg_dump`, `pg_restore` and migrations). Section A was run on the live system on
-> 2026-12-14 (`v3.4.0` to `dev` at `5526339`, same machine). V4-43 is marked done at the V4.0
+> 2026-12-14 (`v3.4.0` to `dev` at `5526339`, same machine), and section D on 2026-12-25 (home PC
+> to a server, `dev` at `76f1744`, about 50 seconds offline). V4-43 is marked done at the V4.0
 > release, after the checks at the end of this file.
 >
 > **Git Bash:** put `MSYS_NO_PATHCONV=1` in front of a command that passes a path meant for inside
@@ -76,6 +77,12 @@ docker compose --profile tools run --rm -e BACKUP_AGE_IDENTITY_FILE=/backups/bac
   (it cannot be locked with itself). `import-keys` then writes it to
   `backups/mypa-backup-key.txt`. Use this only if you have no other way to carry that key.
 - A key file is never part of a backup set.
+- **If the private backup key is lost,** no backup locked with it can be opened, but the running
+  install is not affected. Make a new pair
+  (`go run filippo.io/age/cmd/age-keygen@v1.2.1 -o mypa-backup.key`), store the file off the
+  machine, put the public key in `BACKUP_AGE_RECIPIENTS`, run `docker compose up -d app`, and
+  send `/backup`. Nothing warns you that a key is lost, because writing a backup needs only the
+  public key: restore one somewhere now and then.
 - `import` checks the data encryption key after restoring. If it does not open the stored
   secrets it says so and exits with an error. Fix `.env` and start the app; there is no need to
   import again.
@@ -305,7 +312,8 @@ If RabbitMQ or Redis themselves are gone, the checks that need them can be turne
 `--skip-stop-check`, and for an export `--skip-sign-in-check`. The manifest then records that the
 queues of the source were not confirmed drained.
 
-Backups are stored on this machine only. Losing the machine loses them (OP-11).
+Backups are stored on this machine only. Losing the machine loses them (OP-11), unless you copy
+them off it (section D).
 
 ## D. Move between local and a server (V4-40)
 
@@ -326,34 +334,66 @@ Twilio or Google, and Telegram's webhook is registered again at start. An ngrok 
 address belongs to that account and node, so with those the address moves with the tunnel; if it
 changes, update the webhook in the Twilio console and the redirect URI at Google.
 
-**Preparing a Linux server.** Done once, before the move. Written for the OVHcloud VPS the live
-install moves to (DE-14), and not yet run there; nothing in it is specific to OVHcloud.
+**Preparing a Linux server.** Done once, before the move. Run on 2026-12-25 on a Contabo Cloud VPS
+(4 vCPU, 8 GB of memory), where the first login is `root`. Where the provider gives you a user with
+`sudo` instead (`ubuntu` on OVHcloud), log in as that user and put `sudo` before the commands of
+steps 2 to 6.
 
-1. Order a VPS with Ubuntu 24.04 LTS, at least 2 vCores, 4 GB of memory (the server builds the
-   images itself, and the dashboard's build uses most of it) and 40 GB of disk. Add your SSH
-   public key at order time. On OVHcloud the first user is `ubuntu`: `ssh ubuntu@<server IP>`.
-2. `sudo apt update && sudo apt upgrade -y`, then turn off password logins: put
-   `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/90-mypa.conf` and run
-   `sudo systemctl reload ssh`. Check that a new SSH session still gets in before closing this one.
-3. Firewall: `sudo ufw allow OpenSSH`, for `caddy` also `sudo ufw allow 80,443/tcp`, then
-   `sudo ufw enable`. Docker bypasses `ufw` for the ports it publishes, which is safe here
-   because compose publishes only on `127.0.0.1` (a test guards it) and Caddy uses the host's
-   network, where `ufw` applies.
-4. Install Docker Engine with the compose plugin, using the apt repository method at
-   <https://docs.docker.com/engine/install/ubuntu/>. Then `sudo usermod -aG docker ubuntu`, log
-   out and in again, and check `docker compose version`.
-5. `git clone https://github.com/NivRave/MyPA.git ~/MyPA`, `cd ~/MyPA`,
-   `git config core.hooksPath .githooks`, and `git checkout <the commit or tag the old machine runs>`.
-6. Copy `.env` from the old machine (`scp .env ubuntu@<server IP>:MyPA/.env`), then on the
-   server `chmod 600 .env` and `sed -i 's/\r$//' .env` (a file edited on Windows has Windows
-   line endings).
+1. Order a VPS with Ubuntu 24.04 LTS, at least 2 vCores, 4 GB of memory and 40 GB of disk. The
+   server builds the images itself: on 4 vCPU that took 2 minutes and about 1.7 GB of memory. Add
+   your SSH public key at order time, then `ssh root@<server IP>`.
+2. `apt update && apt upgrade -y`, and `reboot` if `/var/run/reboot-required` exists.
+3. Give MyPA its own user, with the same SSH key, and check that `ssh mypa@<server IP>` works:
+   ```
+   adduser --disabled-password --gecos "" mypa
+   install -d -m 700 -o mypa -g mypa /home/mypa/.ssh
+   install -m 600 -o mypa -g mypa ~/.ssh/authorized_keys /home/mypa/.ssh/authorized_keys
+   ```
+   `mypa` has no `sudo`; system work stays with the first login. The `docker` group (step 6) still
+   gives it the equivalent of root, which matters if other projects share the server.
+4. Turn off password logins: put `PasswordAuthentication no` in
+   `/etc/ssh/sshd_config.d/10-mypa.conf` and run `systemctl reload ssh`. `sshd` keeps the first
+   value it reads, so the name must sort before the image's own `50-cloud-init.conf`, which may say
+   `yes`. Check that `sshd -T | grep -i passwordauthentication` says `no`, and that a new SSH
+   session still gets in before closing this one.
+5. Firewall: `ufw allow OpenSSH`, for `caddy` also `ufw allow 80,443/tcp`, then `ufw enable`.
+   Docker bypasses `ufw` for the ports it publishes, which is safe here because compose publishes
+   only on `127.0.0.1` (a test guards it) and Caddy uses the host's network, where `ufw` applies.
+6. Install Docker Engine with the compose plugin, using the apt repository method at
+   <https://docs.docker.com/engine/install/ubuntu/>. Then `usermod -aG docker mypa`.
+7. As `mypa` (`docker compose version` should work): `git clone
+   https://github.com/NivRave/MyPA.git ~/MyPA`, `cd ~/MyPA`, `git checkout <the commit or tag the
+   old machine runs>` and `mkdir -p backups`. `core.hooksPath` is needed only where you push from.
+8. Copy `.env` from the old machine (`scp .env mypa@<server IP>:MyPA/.env`), then on the server
+   `chmod 600 .env` and `sed -i 's/\r$//' .env` (a file edited on Windows can have Windows line
+   endings).
+
+**Until the move, never run a plain `docker compose up` on the server.** The copied `.env` names
+the live bot and, through `COMPOSE_PROFILES`, the live tunnel, so it would start a second live
+install. Name the services instead: `docker compose up -d postgres rabbitmq redis`. After the move
+the same holds for the old machine.
 
 The dashboard is not exposed on a server either. Reach it through SSH:
-`ssh -L 3030:127.0.0.1:3030 ubuntu@<server IP>`, then open `http://localhost:3030` on your own
-computer; with `DASHBOARD_URL` unset, the sign-in links from `/dashboard` open there unchanged. Backups are written to the server's `~/MyPA/backups` only, so losing the server loses
-them (OP-11); copy them home now and then with `scp`.
+`ssh -L 3030:127.0.0.1:3030 mypa@<server IP>`, then open `http://localhost:3030` on your own
+computer; with `DASHBOARD_URL` unset, the sign-in links from `/dashboard` open there unchanged.
 
-**From home to a server, and back.** The direction does not matter:
+**Copy the backups off the server.** They are written to the server's `~/MyPA/backups` only, so
+losing the server loses them (OP-11). The app writes them as root, so `scp` as `mypa` cannot read
+them; go through the container. In Git Bash on your own computer, in the folder that keeps them:
+
+```
+ssh mypa@<server IP> "cd MyPA && docker compose exec -T app tar -C /backups --exclude='*key*' -cf - ." | tar -xf -
+```
+
+A restore on a new machine also needs `.env` (it holds `ENCRYPTION_KEY`) and the private backup
+key. Keep a copy of both off the server.
+
+**From home to a server, and back.** The direction does not matter. Two things keep the time
+offline short: rehearse first (restore the newest backup on the new machine without starting the
+app; the real import then needs `--replace`), and before stopping anything run `docker compose
+--profile tools build transfer` on the old machine, so the export runs the app's own code. If the
+whole `.env` was copied, its `ENCRYPTION_KEY` is there already: skip `export-keys` and
+`import-keys`.
 
 1. On the old machine, stop what lets messages in, then the app (see "Only one install is ever
    live"), and run `transfer export` and `transfer export-keys` (section B, steps 1 to 3).
@@ -426,11 +466,13 @@ says so; `/backup` takes one.
 
 ## Checks before V4-40 is marked done (owner)
 
-- [ ] One install is moved from the home PC to a server (section D), and after the move every
+- [x] One install is moved from the home PC to a server (section D), and after the move every
       feature in use still works and nothing is lost except what "What is not carried" lists. The
       move back is not a V4.0 check (DE-14).
-- [ ] The move changed nothing at Twilio or Google: the server keeps the same `PUBLIC_URL`, the
-      same ngrok address (DE-14).
+      Moved 2026-12-25: row counts equal in all 37 tables, 22 archive files and 2 Google
+      sign-ins carried. The owner confirmed `/doctor` and each person's Google features.
+- [x] The move changed nothing at Twilio or Google: the server keeps the same `PUBLIC_URL`, the
+      same ngrok address (DE-14). Done 2026-12-25.
 - [ ] A Telegram-only install with `INGRESS=none` and no tunnel receives and answers messages,
       and `/doctor` reports Telegram polling.
 - [ ] Each ingress you intend to use (`caddy`, `cloudflare`, `tailscale`, `ngrok`) reaches the
@@ -441,10 +483,12 @@ says so; `/backup` takes one.
 
 - [x] `transfer export` on the stopped `v3.4.x` install succeeds and reports the Google sign-ins.
       Done 2026-12-14 in the live upgrade (section A): 2 sign-ins, 0 copied from the cache.
-- [ ] A V4 export set (`transfer export`) restores into V4.0 **on a different machine**, with
+- [x] A V4 export set (`transfer export`) restores into V4.0 **on a different machine**, with
       Google sign-ins intact and `/doctor` healthy. The migration from the `v3.4.0` baseline was
       already run on the live install on 2026-12-14 (section A).
-- [ ] Each person's Google features work there without `/connect`.
+      Done 2026-12-25 on the server: the key opens the secrets, 2 Google sign-ins carried,
+      `/doctor` healthy.
+- [x] Each person's Google features work there without `/connect`. Done 2026-12-25.
 - [ ] Every feature in use is still available: migration `00006_packs.sql` switches on every pack that holds data for a household (V4-27), and the dashboard's **Tools & Packs** page shows them on.
-- [ ] `/doctor` reports no failures.
+- [x] `/doctor` reports no failures. Done 2026-12-25.
 - [ ] A rollback with `--no-migrate` brings `v3.4.x` back up on the old machine.
